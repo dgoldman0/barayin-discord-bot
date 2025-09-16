@@ -2,4 +2,4 @@ End of day compilation should go over all memos and build a daily summary which 
 
 It does need "dreaming." We need to create simulated prompt sessions and make sure that they remain structured well, otherwise it'll diverse with other "neurological" elements like command structure. Will also help integrate things. Like... pretend sessions where the conversations are about the day's events or the topics of the day, etc. And different scenarios. How it could have handled things differently, what it can learn, etc.
 
-If we can then using the three most recent models and creating a synthesis system would be great because it would create a consistent individual more. But really that can be done through immutable systems...
+If we can then using the three most recent models and creating a synthesis system would be great because it would create a consistent individual more. But really that can be done through immutable systems... Oh one option is that at any execution point, randomly select between one of the three models, giving them all equal priority.
