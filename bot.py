@@ -261,7 +261,7 @@ class SweepBot(discord.Client):
                 log.error("LLM response is not valid JSON.")
                 prompt.append({
                     "role": "assistant",
-                    "content": response.choices[0].message.content
+                    "content": f"`{response.choices[0].message.content}` is not valid JSON. Attempting to respond in proper JSON format...."
                 })
 
 
