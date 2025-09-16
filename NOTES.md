@@ -1,0 +1,5 @@
+End of day compilation should go over all memos and build a daily summary which will be posted. Also generated will be a training set, and then model will be fine-tuned. Once we get into fine-tuning, maybe do a system where we can preserve the model properly.
+
+It does need "dreaming." We need to create simulated prompt sessions and make sure that they remain structured well, otherwise it'll diverse with other "neurological" elements like command structure. Will also help integrate things. Like... pretend sessions where the conversations are about the day's events or the topics of the day, etc. And different scenarios. How it could have handled things differently, what it can learn, etc.
+
+If we can then using the three most recent models and creating a synthesis system would be great because it would create a consistent individual more. But really that can be done through immutable systems...
