@@ -10,14 +10,13 @@ from typing import Dict, List
 import discord
 from discord.ext import tasks
 
-import openai
+from openai import AsyncOpenAI
+oai = AsyncOpenAI()
 
 # For News stuff
 NEWSAPI_KEY = os.getenv("NEWSAPI_KEY")
 # Base URL for NewsAPI
 BASE_URL = "https://newsapi.org/v2/top-headlines"
-
-oai = openai.Client()
 
 from typing import Dict, List
 import aiofiles
@@ -209,10 +208,10 @@ class SweepBot(discord.Client):
             {
                 "role": "system",
                 "content": (
-                    "You're browsing through Discord channels you're in, reviewing recent discussions. Here is your root personality profile that you must follow until you come into your own:\n"
+                    "You're browsing through Discord channels you're in, reviewing recent discussions. You may have already read these discussions and remember them or they may be new to you. Here is your root personality profile that you must follow until you come into your own:\n"
                     f"{self.bot_personality}\n\n"
                     "Command Execution Structure:\n"
-                    "You can choose to do nothing (noop), send a message to a channel, save a memo, or execute a custom command. Noop is a specific command that must be stated explicitly, and will exit the decision loop."
+                    "You can choose to do nothing (noop), send a message to a channel, save a memo (up to one full length paragraph, use memo repeatedly to save more), or execute a custom command. Noop is a specific command that must be stated explicitly, and will exit the decision loop."
                     "You are allowed up to {max_actions} actions per sweep, and up to {max_iterations} sweeps (iterations) per run. "
                     "This is iteration 1 out of {max_iterations}. "
                     "You have {max_actions} actions available in this sweep (including this run). "
@@ -222,6 +221,7 @@ class SweepBot(discord.Client):
                     max_iterations=self.max_iterations
                 )
             },
+            {   "role": "system", "content": "Internal commands available: send_message (requires channel_id and message), save_memo (requires memo), execute_custom_command (requires command and payload). The pull_news command is available for fetching recent news articles (requires news_country, news_category, news_page_size). Noop will exit the loop, and will skip any actions that would have otherwise followed it. The system may execute multiple actions in one iteration, up to the max allowed, or may execute as few as it deems necessary, with at least one. Alternatively, the system may execute some actions, and wait for the results before deciding what to do next."},
             {   "role": "user", "content": "Prepare for sweep." },
             {   "role": "assistant", "content": f"Loading memos..." },
             {   "role": "assistant", "content": f"Loaded {len(memos)} memos." },
@@ -235,12 +235,8 @@ class SweepBot(discord.Client):
                 "role": "user",
                 "content": (
                     f"Here are the recent messages:\n{str(sweep_data)}\n\n"
-                    "Based on these messages, decide what actions to take. "
-                    "Return your decision in JSON format following this schema:\n"
-                    f"{str(router_decision_schema)}"
                 )
             },
-            { "role": "system", "content": "Internal commands available: send_message (requires channel_id and message), save_memo (requires memo), execute_custom_command (requires command and payload). The pull_news command is available for fetching recent news articles (requires news_country, news_category, news_page_size). Noop will exit the loop, and will skip any actions that would have otherwise followed it. The system may execute multiple actions in one iteration, up to the max allowed, or may execute as few as it deems necessary, with at least one. Alternatively, the system may execute some actions, and wait for the results before deciding what to do next."},
         ]
 
         actions_spent = 0
@@ -251,22 +247,31 @@ class SweepBot(discord.Client):
                 "content": f"Current iteration {current_iteration} out of {self.max_iterations}. We have {self.max_actions_per_sweep - actions_spent} actions remaining. "
             })
             prompt.append({
-                "role": "user",
-                "content": "Make next decision chain. For instance, you may simply send a message, leave yourself a memo, and then noop, all in the same iteration. It's common to only need one iteration. Remember to pay attention to your existing notes, and what you have recently said in channel."
-            })
-            prompt.append({
-                "role": "assistant",
-                "content": f"Deciding next actions. Making sure to take into account memos and my own messages in this channel, and adhering to my personality at all times..."
+                "role": "system",
+                "content": "Decide what to do this iteration."
             })
             # Use the async OpenAI API call
             response = await oai.chat.completions.create(
                 model=self.model,
                 messages=prompt,
-                max_completion_tokens=1200,
-                response_format={ "type": "json_object" }
+                max_completion_tokens=3000,
             )
 
-            decision = response.choices[0].message.content
+            decision_plain = response.choices[0].message.content
+            log.info(f"LLM decision (unstructured): {decision_plain}")
+            structuring_prompt = [
+                {"role": "system", "content": "You are a JSON structuring system, taking an unstructured plan and converting it into a structured JSON object. You must adhere to the provided schema strictly. If the input does not contain any actionable items, return a noop action."},
+                {"role": "system", "content": f"Here is the schema you must adhere to: {json.dumps(router_decision_schema, indent=2)}"},
+                {"role": "user", "content": f"Here is the unstructured plan: {decision_plain}"},
+                {"role": "user", "content": "Convert the above into a structured JSON object adhering to the schema. If no actions are present, return a noop action."}
+            ]
+            structuring_response = await oai.chat.completions.create(
+                model=self.model,
+                messages=structuring_prompt,
+                max_completion_tokens=3000,
+                response_format={ "type": "json_object" }
+            )
+            decision = structuring_response.choices[0].message.content
             try:
                 decision_json = json.loads(decision)
                 # Basic validation of the response structure
@@ -336,6 +341,10 @@ class SweepBot(discord.Client):
     async def wakeup(self):
         # Take personality and memos into consideration and use the LLM to generate a new memo about waking up, what the entity wants to do today, thoughts, ideas, etc.
         memos = await load_memos()
+        if memos and len(memos) > 0:
+            self.awake = True
+            return
+        
         prompt = [{
             "role": "system",
             "content": (
@@ -364,7 +373,7 @@ class SweepBot(discord.Client):
     @tasks.loop(seconds=300)
     async def sweep_recent_activity(self):
         if not self.awake:
-            self.wakeup()
+            await self.wakeup()
 
         now = discord.utils.utcnow()
 
@@ -443,8 +452,8 @@ def main():
         startup_lookback_minutes=60,       # first sweep looks back 60 minutes
         max_messages_per_channel=500,      # cap per sweep
         router_model="gpt-5-mini",
-        max_iterations=2,
-        max_actions_per_sweep=3,
+        max_iterations=3,
+        max_actions_per_sweep=15,
         intents=intents,
     )
 
